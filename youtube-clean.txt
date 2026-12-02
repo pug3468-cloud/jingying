@@ -1,0 +1,92 @@
+! Title: 淨影：YouTube 去留言、去 Shorts、去推薦
+! Description: 給 uBlock Origin 用。隱藏 YouTube 的留言（含預覽）、Shorts 與推薦內容，其他功能保持原樣。
+! Expires: 1 day
+! Homepage: https://github.com/pug3468-cloud/jingying
+
+! ================= 留言（含一兩則預覽） =================
+m.youtube.com##ytm-comment-section-renderer
+m.youtube.com##ytm-comments-entry-point-header-renderer
+m.youtube.com##ytm-comments-entry-point-teaser-renderer
+m.youtube.com##ytm-comment-simplebox-renderer
+m.youtube.com##ytm-item-section-renderer[section-identifier="comments-entry-point"]
+m.youtube.com##ytm-item-section-renderer[section-identifier="comment-item-section"]
+m.youtube.com##ytm-engagement-panel-section-list-renderer[panel-target-id="engagement-panel-comments-section"]
+m.youtube.com##[target-id="engagement-panel-comments-section"]
+m.youtube.com##[section-identifier*="comment"]
+m.youtube.com##ytm-slim-video-action-bar-renderer button:has-text(/^留言|^Comments?/)
+! 直播聊天室
+m.youtube.com##ytm-live-chat-renderer
+m.youtube.com##ytm-live-chat-frame-renderer
+
+www.youtube.com###comments
+www.youtube.com##ytd-comments
+www.youtube.com##ytd-comments-entry-point-header-renderer
+www.youtube.com##ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"]
+www.youtube.com###chat-container
+
+! ================= Shorts =================
+! 直接打開 Shorts 網址會被擋下
+||m.youtube.com/shorts/$document
+||www.youtube.com/shorts/$document
+m.youtube.com##ytm-reel-shelf-renderer
+m.youtube.com##ytm-shorts-lockup-view-model
+m.youtube.com##ytm-shorts-lockup-view-model-v2
+m.youtube.com##ytm-rich-section-renderer:has(ytm-reel-shelf-renderer)
+m.youtube.com##ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)
+m.youtube.com##ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2)
+m.youtube.com##ytm-rich-section-renderer:has(a[href^="/shorts/"])
+m.youtube.com##ytm-rich-item-renderer:has(a[href^="/shorts/"])
+m.youtube.com##ytm-video-with-context-renderer:has(a[href^="/shorts/"])
+m.youtube.com##ytm-compact-video-renderer:has(a[href^="/shorts/"])
+m.youtube.com##ytm-item-section-renderer:has(ytm-reel-shelf-renderer)
+m.youtube.com##grid-shelf-view-model:has(a[href^="/shorts/"])
+m.youtube.com##ytm-grid-shelf-view-model:has(a[href^="/shorts/"])
+! 底部導覽列的 Shorts 按鈕
+m.youtube.com##ytm-pivot-bar-item-renderer:has(.pivot-shorts)
+m.youtube.com##ytm-pivot-bar-item-renderer:has-text(/^Shorts$/)
+! 頻道頁的 Shorts 分頁、搜尋的 Shorts 篩選
+m.youtube.com##a[href$="/shorts"]
+m.youtube.com##.single-column-browse-results-tab:has-text(/^Shorts$/)
+m.youtube.com##ytm-chip-cloud-chip-renderer:has-text(/^Shorts$/)
+
+www.youtube.com##ytd-reel-shelf-renderer
+www.youtube.com##ytd-rich-shelf-renderer[is-shorts]
+www.youtube.com##ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts])
+www.youtube.com##ytd-video-renderer:has(a[href^="/shorts/"])
+www.youtube.com##ytd-rich-item-renderer:has(a[href^="/shorts/"])
+www.youtube.com##ytd-guide-entry-renderer:has(a[title="Shorts"])
+www.youtube.com##ytd-mini-guide-entry-renderer[aria-label="Shorts"]
+www.youtube.com##grid-shelf-view-model:has(a[href^="/shorts/"])
+www.youtube.com##yt-tab-shape[tab-title="Shorts"]
+
+! ================= 推薦與熱門 =================
+! 首頁推薦動態（首頁會變成空白，請用底部「訂閱」）
+m.youtube.com##:matches-path(/^\/(\?.*)?$/) ytm-rich-grid-renderer
+m.youtube.com##:matches-path(/^\/(\?.*)?$/) ytm-section-list-renderer
+m.youtube.com##:matches-path(/^\/(\?.*)?$/) ytm-feed-filter-chip-bar-renderer
+! 觀看頁下方的推薦影片
+m.youtube.com##ytm-item-section-renderer[section-identifier="related-items"]
+m.youtube.com##ytm-item-section-renderer[data-content-type="related"]
+m.youtube.com##ytm-single-column-watch-next-results-renderer ytm-video-with-context-renderer
+m.youtube.com##ytm-single-column-watch-next-results-renderer ytm-compact-video-renderer
+m.youtube.com##ytm-single-column-watch-next-results-renderer ytm-reel-shelf-renderer
+m.youtube.com##ytm-single-column-watch-next-results-renderer ytm-rich-section-renderer
+! 播放結束畫面與片中推薦卡片
+m.youtube.com##.ytp-endscreen-content
+m.youtube.com##.ytp-ce-element
+m.youtube.com##.ytm-autonav-bar
+! 熱門 / 探索
+||m.youtube.com/feed/trending$document
+||m.youtube.com/feed/explore$document
+||www.youtube.com/feed/trending$document
+||www.youtube.com/feed/explore$document
+m.youtube.com##ytm-pivot-bar-item-renderer:has(.pivot-explore)
+m.youtube.com##ytm-pivot-bar-item-renderer:has(.pivot-trending)
+
+www.youtube.com##ytd-browse[page-subtype="home"] #contents
+www.youtube.com##ytd-browse[page-subtype="home"] #header
+www.youtube.com###related
+www.youtube.com##.ytp-endscreen-content
+www.youtube.com##.ytp-ce-element
+www.youtube.com##ytd-guide-entry-renderer:has(a[href="/feed/trending"])
+www.youtube.com##ytd-guide-entry-renderer:has(a[href="/feed/explore"])
