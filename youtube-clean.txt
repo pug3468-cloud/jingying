@@ -55,7 +55,6 @@ m.youtube.com##ytm-rich-section-renderer:has(a[href^="/shorts/"])
 m.youtube.com##ytm-rich-item-renderer:has(a[href^="/shorts/"])
 m.youtube.com##ytm-video-with-context-renderer:has(a[href^="/shorts/"])
 m.youtube.com##ytm-compact-video-renderer:has(a[href^="/shorts/"])
-m.youtube.com##ytm-item-section-renderer:has(ytm-reel-shelf-renderer)
 m.youtube.com##grid-shelf-view-model:has(a[href^="/shorts/"])
 m.youtube.com##ytm-grid-shelf-view-model:has(a[href^="/shorts/"])
 ! 「個人中心」的觀看紀錄、播放清單裡的 Shorts 與「已儲存的 Shorts」
