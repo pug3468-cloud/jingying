@@ -21,12 +21,16 @@ m.youtube.com##[target-id="engagement-panel-comments-section"]
 m.youtube.com##[section-identifier*="comment"]
 m.youtube.com##ytm-slim-video-action-bar-renderer button:has-text(/^留言|^Comments?/)
 ! 新版留言預覽框：只要一個區塊的文字是以「Comments／留言」開頭就整塊藏起來（不依賴元素名稱）
-m.youtube.com##:matches-path(/^\/watch/) ytm-single-column-watch-next-results-renderer *:has-text(/^\s*(Comments|留言)\s*[\d,.萬千KkMm]*/)
 m.youtube.com##:matches-path(/^\/watch/) ytm-single-column-watch-next-results-renderer [class*="comment" i]
-m.youtube.com##:matches-path(/^\/watch/) body *:has-text(/^\s*(Comments|留言)\s*[\d,.萬千KkMm]*/)
 m.youtube.com##:matches-path(/^\/watch/) [aria-label^="Comments" i]
 m.youtube.com##:matches-path(/^\/watch/) [aria-label^="留言"]
 m.youtube.com##[class*="comments-entry-point" i]
+! 2026-12 新版留言預覽（kai 用元素選擇器確認有效）
+m.youtube.com##.ytCommentsEntryPointTeaserViewModelHost
+m.youtube.com##.ytVideoMetadataCarouselViewModelHost
+m.youtube.com##.ytCarouselTitleViewModelHost
+m.youtube.com##[class*="CommentsEntryPoint"]
+m.youtube.com##[class*="CommentsSection"]
 ! 直播聊天室
 m.youtube.com##ytm-live-chat-renderer
 m.youtube.com##ytm-live-chat-frame-renderer
@@ -59,6 +63,7 @@ m.youtube.com##:is(yt-lockup-view-model, ytm-video-card-renderer, ytm-compact-vi
 m.youtube.com##[class*="horizontal"] > *:has(a[href^="/shorts/"])
 m.youtube.com##[class*="horizontal"] > *:has-text(/Saved Shorts|儲存的 ?Shorts/)
 m.youtube.com##:is(yt-lockup-view-model, ytm-compact-playlist-renderer):has-text(/Saved Shorts|儲存的 ?Shorts/)
+m.youtube.com##[class*="ShortsLockup"]
 ! 底部導覽列的 Shorts 按鈕
 m.youtube.com##ytm-pivot-bar-item-renderer:has(.pivot-shorts)
 m.youtube.com##ytm-pivot-bar-item-renderer:has-text(/^Shorts$/)
