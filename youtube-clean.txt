@@ -3,6 +3,12 @@
 ! Expires: 1 day
 ! Homepage: https://github.com/pug3468-cloud/jingying
 
+! ================= 讓觀看紀錄正常運作 =================
+! 隱私清單（EasyPrivacy）會擋掉 YouTube 回報觀看進度，導致觀看紀錄不更新，這裡放行
+@@||youtube.com/api/stats/watchtime$xhr,ping,image,other
+@@||youtube.com/api/stats/playback$xhr,ping,image,other
+@@||youtube.com/api/stats/delayplay$xhr,ping,image,other
+
 ! ================= 留言（含一兩則預覽） =================
 m.youtube.com##ytm-comment-section-renderer
 m.youtube.com##ytm-comments-entry-point-header-renderer
@@ -14,6 +20,13 @@ m.youtube.com##ytm-engagement-panel-section-list-renderer[panel-target-id="engag
 m.youtube.com##[target-id="engagement-panel-comments-section"]
 m.youtube.com##[section-identifier*="comment"]
 m.youtube.com##ytm-slim-video-action-bar-renderer button:has-text(/^留言|^Comments?/)
+! 新版留言預覽框：只要一個區塊的文字是以「Comments／留言」開頭就整塊藏起來（不依賴元素名稱）
+m.youtube.com##:matches-path(/^\/watch/) ytm-single-column-watch-next-results-renderer *:has-text(/^\s*(Comments|留言)\s*[\d,.萬千KkMm]*/)
+m.youtube.com##:matches-path(/^\/watch/) ytm-single-column-watch-next-results-renderer [class*="comment" i]
+m.youtube.com##:matches-path(/^\/watch/) body *:has-text(/^\s*(Comments|留言)\s*[\d,.萬千KkMm]*/)
+m.youtube.com##:matches-path(/^\/watch/) [aria-label^="Comments" i]
+m.youtube.com##:matches-path(/^\/watch/) [aria-label^="留言"]
+m.youtube.com##[class*="comments-entry-point" i]
 ! 直播聊天室
 m.youtube.com##ytm-live-chat-renderer
 m.youtube.com##ytm-live-chat-frame-renderer
