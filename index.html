@@ -80,7 +80,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('jy_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('jy_' + k, JSON.stringify(v)); } catch {} },
 };
-const settings = () => Object.assign({ key: '', minSec: 180, perChannel: 10 }, store.get('settings', {}));
+const settings = () => Object.assign({ key: '', clientId: '', minSec: 180, perChannel: 10 }, store.get('settings', {}));
 
 // ---------- 工具 ----------
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -228,11 +228,15 @@ function renderSearch() {
 function pageChannels() {
   const chans = store.get('channels', []);
   main.innerHTML = `<form class="row" id="cf"><input type="text" id="cq" placeholder="@帳號、頻道網址或頻道名稱"><button class="btn">新增</button></form>
+    <div class="row"><button class="btn ghost" id="oauthImp" style="flex:1">從 YouTube 帳號匯入訂閱</button></div>
+    <div class="row"><label class="btn ghost" style="flex:1;margin:0;text-align:center;color:var(--text);font-size:15px">匯入 Google Takeout 的 subscriptions.csv<input type="file" id="csvImp" accept=".csv,text/csv" hidden></label></div>
     <div id="cres"></div>
     <h2 style="margin-top:8px">已訂閱（${chans.length}）</h2>
     <div>${chans.map(c => `<div class="ch"><img src="${esc(c.thumb)}" alt=""><span class="n" data-ch="${esc(c.id)}">${esc(c.title)}</span>
       <button class="btn danger" data-del="${esc(c.id)}">移除</button></div>`).join('') || '<div class="msg">尚無頻道</div>'}</div>`;
   $('#cf').onsubmit = e => { e.preventDefault(); findChannel($('#cq').value.trim()); };
+  $('#oauthImp').onclick = importFromAccount;
+  $('#csvImp').onchange = e => importCsv(e.target.files[0]);
   main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     const c = chans.find(x => x.id === b.dataset.del);
     if (b.dataset.sure) { store.set('channels', chans.filter(x => x.id !== c.id)); pageChannels(); }
@@ -267,6 +271,86 @@ async function findChannel(q) {
       pageChannels();
     });
   } catch (e) { res.innerHTML = showErr(e); }
+}
+
+// ---------- 匯入訂閱 ----------
+function mergeChannels(list) {
+  const map = new Map(store.get('channels', []).map(c => [c.id, c]));
+  let added = 0;
+  list.forEach(c => { if (/^UC[\w-]{22}$/.test(c.id)) { if (!map.has(c.id)) added++; map.set(c.id, { ...map.get(c.id), ...c }); } });
+  const arr = [...map.values()].sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
+  store.set('channels', arr);
+  store.set('feedCache', null);
+  return added;
+}
+// 用 Google 帳號登入，只讀取一次訂閱清單（唯讀權限），不保存登入狀態。
+let gsiReady = null;
+function loadGsi() {
+  if (!gsiReady) gsiReady = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = res; s.onerror = () => { gsiReady = null; rej(new Error('無法載入 Google 登入')); };
+    document.head.appendChild(s);
+  });
+  return gsiReady;
+}
+async function importFromAccount() {
+  const res = $('#cres');
+  const { clientId } = settings();
+  if (!clientId) {
+    res.innerHTML = `<div class="msg">要用帳號匯入，請先到「設定」填入 OAuth 用戶端 ID。<br><br><button class="btn" onclick="go('settings')">前往設定</button></div>`;
+    return;
+  }
+  try {
+    await loadGsi();
+    const token = await new Promise((resolve, reject) => {
+      google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/youtube.readonly',
+        callback: r => r.error ? reject(new Error(r.error_description || r.error)) : resolve(r.access_token),
+        error_callback: e => reject(new Error(e.message || e.type || '登入取消')),
+      }).requestAccessToken();
+    });
+    res.innerHTML = '<div class="msg">匯入中…</div>';
+    const list = [];
+    let page = '';
+    do {
+      const q = new URLSearchParams({ part: 'snippet', mine: 'true', maxResults: 50, order: 'alphabetical' });
+      if (page) q.set('pageToken', page);
+      const r = await fetch(API + 'subscriptions?' + q, { headers: { Authorization: 'Bearer ' + token } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+      j.items.forEach(i => list.push({ id: i.snippet.resourceId.channelId, title: i.snippet.title, thumb: i.snippet.thumbnails?.default?.url || '' }));
+      page = j.nextPageToken;
+    } while (page);
+    try { google.accounts.oauth2.revoke(token); } catch {}
+    const added = mergeChannels(list);
+    pageChannels();
+    $('#cres').innerHTML = `<div class="msg">完成：帳號裡有 ${list.length} 個訂閱，新增了 ${added} 個。</div>`;
+  } catch (e) { res.innerHTML = `<div class="msg err">匯入失敗：${esc(e.message)}</div>`; }
+}
+// Google Takeout 的 subscriptions.csv：Channel Id,Channel Url,Channel Title
+async function importCsv(file) {
+  if (!file) return;
+  const res = $('#cres');
+  try {
+    const rows = (await file.text()).split(/\r?\n/).slice(1).filter(Boolean);
+    const list = rows.map(line => {
+      const m = /^"?(UC[\w-]{22})"?,[^,]*,(.*)$/.exec(line.trim());
+      return m && { id: m[1], title: m[2].replace(/^"|"$/g, '').replace(/""/g, '"'), thumb: '' };
+    }).filter(Boolean);
+    if (!list.length) throw new Error('檔案裡找不到頻道');
+    // 補上頭像
+    try {
+      for (let i = 0; i < list.length; i += 50) {
+        const j = await yt('channels', { part: 'snippet', id: list.slice(i, i + 50).map(c => c.id).join(','), maxResults: 50 });
+        j.items.forEach(it => { const c = list.find(x => x.id === it.id); if (c) c.thumb = it.snippet.thumbnails?.default?.url || ''; });
+      }
+    } catch {}
+    const added = mergeChannels(list);
+    pageChannels();
+    $('#cres').innerHTML = `<div class="msg">完成：檔案裡有 ${list.length} 個頻道，新增了 ${added} 個。</div>`;
+  } catch (e) { res.innerHTML = `<div class="msg err">匯入失敗：${esc(e.message)}</div>`; }
 }
 
 // ---------- 頁面：單一頻道 ----------
@@ -321,6 +405,8 @@ function pageSettings() {
     <label>YouTube Data API 金鑰</label>
     <div class="row"><input type="password" id="key" value="${esc(s.key)}" placeholder="AIza…" autocomplete="off"></div>
     <div class="hint">金鑰只存在這支手機的瀏覽器裡，不會傳到其他地方。</div>
+    <label>OAuth 用戶端 ID（選填，用來從帳號匯入訂閱）</label>
+    <div class="row"><input type="text" id="clientId" value="${esc(s.clientId)}" placeholder="….apps.googleusercontent.com" autocomplete="off"></div>
     <label>隱藏短於幾秒的影片（Shorts 最長 180 秒）</label>
     <div class="row"><input type="number" id="minSec" value="${s.minSec}" min="60" step="10" inputmode="numeric"></div>
     <label>訂閱動態每個頻道抓幾部</label>
@@ -331,7 +417,7 @@ function pageSettings() {
     <textarea id="io" style="display:none;width:100%;height:120px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px"></textarea>
     <p class="hint" style="margin-top:24px">這個 app 沒有實作留言、Shorts、推薦首頁或熱門頁，所以那些東西不會出現。</p>`;
   $('#save').onclick = () => {
-    store.set('settings', { key: $('#key').value.trim(), minSec: Math.max(60, +$('#minSec').value || 180), perChannel: Math.min(50, Math.max(3, +$('#per').value || 10)) });
+    store.set('settings', { key: $('#key').value.trim(), clientId: $('#clientId').value.trim(), minSec: Math.max(60, +$('#minSec').value || 180), perChannel: Math.min(50, Math.max(3, +$('#per').value || 10)) });
     store.set('feedCache', null);
     $('#saved').textContent = '已儲存';
   };
