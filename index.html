@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<title>淨影</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #111318; --card: #1b1e25; --line: #2a2e38; --text: #e9eaee;
+    --muted: #9aa0ad; --accent: #4f8cff; --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Noto Sans TC", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: calc(env(safe-area-inset-top) + 10px) 16px 0; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0 0 8px; }
+  nav { display: flex; gap: 4px; }
+  nav button { flex: 1; background: none; border: 0; color: var(--muted); padding: 10px 0;
+    font-size: 15px; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--text); border-color: var(--accent); }
+  main { padding: 12px 16px calc(env(safe-area-inset-bottom) + 24px); max-width: 760px; margin: 0 auto; }
+  .row { display: flex; gap: 8px; margin-bottom: 12px; }
+  input[type=text], input[type=number], input[type=password] { flex: 1; min-width: 0; background: var(--card);
+    border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
+  button.btn { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-size: 15px; }
+  button.ghost { background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  button.danger { background: none; color: var(--danger); border: 1px solid var(--line); }
+  .vid { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .vid .thumb { position: relative; flex: 0 0 44%; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: var(--card); }
+  .vid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vid .dur { position: absolute; right: 4px; bottom: 4px; background: rgba(0,0,0,.8); font-size: 12px; padding: 0 4px; border-radius: 4px; }
+  .vid .meta { min-width: 0; }
+  .vid .t { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .vid .s { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .ch { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .ch img { width: 40px; height: 40px; border-radius: 50%; }
+  .ch .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .msg { color: var(--muted); text-align: center; padding: 24px 0; }
+  .err { color: var(--danger); }
+  .player { position: relative; margin: -12px -16px 12px; background: #000; aspect-ratio: 16/9; }
+  .player iframe, .player > div { width: 100%; height: 100%; border: 0; display: block; }
+  .desc { white-space: pre-wrap; color: var(--muted); font-size: 14px; background: var(--card); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; }
+  .desc.clamp { max-height: 6.5em; overflow: hidden; }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  label { display: block; margin: 16px 0 6px; color: var(--muted); font-size: 14px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  a { color: var(--accent); }
+  .more { display: block; width: 100%; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>淨影</h1>
+  <nav>
+    <button data-tab="feed">訂閱</button>
+    <button data-tab="search">搜尋</button>
+    <button data-tab="channels">頻道</button>
+    <button data-tab="settings">設定</button>
+  </nav>
+</header>
+<main id="main"></main>
+
+<script>
+/*
+ * 淨影：只有一般影片的 YouTube 客戶端。
+ * 設計原則：這個 app 完全沒有實作留言或 Shorts 功能，不會呼叫任何留言 API，
+ * 所以畫面上不可能出現留言（連預覽都沒有）。
+ */
+const API = 'https://www.googleapis.com/youtube/v3/';
+const $ = (s, el = document) => el.querySelector(s);
+const main = $('#main');
+
+// ---------- 儲存 ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('jy_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('jy_' + k, JSON.stringify(v)); } catch {} },
+};
+const settings = () => Object.assign({ key: '', minSec: 180, perChannel: 10 }, store.get('settings', {}));
+
+// ---------- 工具 ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function isoToSec(iso) {
+  const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || '');
+  if (!m) return 0;
+  return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
+}
+function fmtDur(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
+}
+function ago(d) {
+  const s = (Date.now() - new Date(d)) / 1000;
+  if (s < 3600) return Math.max(1, Math.floor(s / 60)) + ' 分鐘前';
+  if (s < 86400) return Math.floor(s / 3600) + ' 小時前';
+  if (s < 86400 * 30) return Math.floor(s / 86400) + ' 天前';
+  if (s < 86400 * 365) return Math.floor(s / 86400 / 30) + ' 個月前';
+  return Math.floor(s / 86400 / 365) + ' 年前';
+}
+const fmtNum = n => n == null ? '' : (n >= 1e8 ? (n / 1e8).toFixed(1) + ' 億' : n >= 1e4 ? (n / 1e4).toFixed(1) + ' 萬' : String(n));
+
+async function yt(path, params) {
+  const { key } = settings();
+  if (!key) throw new Error('NO_KEY');
+  const url = API + path + '?' + new URLSearchParams({ ...params, key });
+  const r = await fetch(url);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+  return j;
+}
+
+// ---------- Shorts 過濾 ----------
+// 1. 頻道影片用「UULF」播放清單：YouTube 內部只含一般長影片、不含 Shorts 與直播的上傳清單。
+// 2. 所有影片再用 videos.list 取得時長，短於設定秒數（預設 180 秒，Shorts 上限）一律隱藏。
+// 3. 標題、說明或標籤含 #shorts 的也隱藏；無法嵌入、直播中/預告的也隱藏。
+async function details(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const j = await yt('videos', { part: 'snippet,contentDetails,statistics,status', id: ids.slice(i, i + 50).join(','), hl: 'zh-TW' });
+    out.push(...j.items);
+  }
+  return out;
+}
+function keep(v) {
+  const { minSec } = settings();
+  const sec = isoToSec(v.contentDetails?.duration);
+  if (!sec || sec <= minSec) return false;
+  if (v.snippet.liveBroadcastContent && v.snippet.liveBroadcastContent !== 'none') return false;
+  if (v.status && v.status.embeddable === false) return false;
+  const txt = (v.snippet.title + ' ' + v.snippet.description + ' ' + (v.snippet.tags || []).join(' ')).toLowerCase();
+  if (/#shorts?\b/.test(txt)) return false;
+  return true;
+}
+const toCard = v => ({
+  id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, channelId: v.snippet.channelId,
+  date: v.snippet.publishedAt, sec: isoToSec(v.contentDetails.duration),
+  views: +v.statistics?.viewCount || null, desc: v.snippet.description,
+  thumb: (v.snippet.thumbnails.medium || v.snippet.thumbnails.default).url,
+});
+
+function videoList(cards) {
+  if (!cards.length) return '<div class="msg">沒有影片</div>';
+  return cards.map(c => `
+    <div class="vid" data-id="${esc(c.id)}">
+      <div class="thumb"><img loading="lazy" src="${esc(c.thumb)}" alt=""><span class="dur">${fmtDur(c.sec)}</span></div>
+      <div class="meta"><div class="t">${esc(c.title)}</div>
+        <div class="s">${esc(c.channel)}</div>
+        <div class="s">${c.views != null ? fmtNum(c.views) + ' 次觀看 · ' : ''}${ago(c.date)}</div></div>
+    </div>`).join('');
+}
+function bindVideos(root, cards) {
+  root.querySelectorAll('.vid').forEach(el => el.onclick = () => {
+    const c = cards.find(x => x.id === el.dataset.id);
+    store.set('cur', c);
+    go('watch/' + c.id);
+  });
+}
+function showErr(e) {
+  if (e.message === 'NO_KEY') return `<div class="msg">請先到「設定」貼上 YouTube API 金鑰。<br><br><button class="btn" onclick="go('settings')">前往設定</button></div>`;
+  return `<div class="msg err">出錯了：${esc(e.message)}</div>`;
+}
+
+// ---------- 頁面：訂閱動態 ----------
+async function pageFeed(force) {
+  const chans = store.get('channels', []);
+  if (!chans.length) {
+    main.innerHTML = `<div class="msg">還沒有訂閱任何頻道。<br><br><button class="btn" onclick="go('channels')">新增頻道</button></div>`;
+    return;
+  }
+  const cache = store.get('feedCache', null);
+  const sig = chans.map(c => c.id).join(',') + '|' + JSON.stringify(settings().minSec);
+  if (!force && cache && cache.sig === sig && Date.now() - cache.t < 30 * 60e3) return renderFeed(cache.cards, cache.t);
+  main.innerHTML = '<div class="msg">載入中…</div>';
+  try {
+    const per = settings().perChannel;
+    const lists = await Promise.all(chans.map(c =>
+      yt('playlistItems', { part: 'contentDetails', playlistId: 'UULF' + c.id.slice(2), maxResults: per })
+        .then(j => j.items.map(i => i.contentDetails.videoId))
+        .catch(() => [])));
+    const vids = await details([...new Set(lists.flat())]);
+    const cards = vids.filter(keep).map(toCard).sort((a, b) => new Date(b.date) - new Date(a.date));
+    store.set('feedCache', { sig, t: Date.now(), cards });
+    renderFeed(cards, Date.now());
+  } catch (e) { main.innerHTML = showErr(e); }
+}
+function renderFeed(cards, t) {
+  main.innerHTML = `<div class="row" style="align-items:center"><span class="hint" style="flex:1">更新於 ${new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</span>
+    <button class="btn ghost" id="refresh">重新整理</button></div><div id="list">${videoList(cards)}</div>`;
+  $('#refresh').onclick = () => pageFeed(true);
+  bindVideos(main, cards);
+}
+
+// ---------- 頁面：搜尋 ----------
+let searchState = { q: '', cards: [], next: null };
+function pageSearch() {
+  main.innerHTML = `<form class="row" id="sf"><input type="text" id="q" placeholder="搜尋影片" enterkeyhint="search" value="${esc(searchState.q)}"><button class="btn">搜尋</button></form>
+    <div id="list"></div>`;
+  $('#sf').onsubmit = e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { searchState = { q, cards: [], next: null }; runSearch(); } };
+  if (searchState.cards.length) renderSearch(); else if (!searchState.q) $('#q').focus();
+}
+async function runSearch() {
+  const list = $('#list');
+  if (!searchState.cards.length) list.innerHTML = '<div class="msg">搜尋中…</div>';
+  try {
+    // videoDuration 不設限，改用 videos.list 的實際時長過濾，避免漏掉 4 分鐘以下的一般影片
+    const params = { part: 'id', type: 'video', q: searchState.q, maxResults: 25, regionCode: 'TW', relevanceLanguage: 'zh-Hant', safeSearch: 'none' };
+    if (searchState.next) params.pageToken = searchState.next;
+    const j = await yt('search', params);
+    const vids = await details(j.items.map(i => i.id.videoId).filter(Boolean));
+    const have = new Set(searchState.cards.map(c => c.id));
+    searchState.cards.push(...vids.filter(keep).map(toCard).filter(c => !have.has(c.id)));
+    searchState.next = j.nextPageToken || null;
+    if (location.hash.startsWith('#search')) renderSearch();
+  } catch (e) { list.innerHTML = showErr(e); }
+}
+function renderSearch() {
+  const list = $('#list');
+  list.innerHTML = videoList(searchState.cards) + (searchState.next ? '<button class="btn ghost more" id="more">載入更多</button>' : '');
+  bindVideos(list, searchState.cards);
+  if ($('#more')) $('#more').onclick = e => { e.target.textContent = '載入中…'; e.target.disabled = true; runSearch(); };
+}
+
+// ---------- 頁面：頻道管理 ----------
+function pageChannels() {
+  const chans = store.get('channels', []);
+  main.innerHTML = `<form class="row" id="cf"><input type="text" id="cq" placeholder="@帳號、頻道網址或頻道名稱"><button class="btn">新增</button></form>
+    <div id="cres"></div>
+    <h2 style="margin-top:8px">已訂閱（${chans.length}）</h2>
+    <div>${chans.map(c => `<div class="ch"><img src="${esc(c.thumb)}" alt=""><span class="n" data-ch="${esc(c.id)}">${esc(c.title)}</span>
+      <button class="btn danger" data-del="${esc(c.id)}">移除</button></div>`).join('') || '<div class="msg">尚無頻道</div>'}</div>`;
+  $('#cf').onsubmit = e => { e.preventDefault(); findChannel($('#cq').value.trim()); };
+  main.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    const c = chans.find(x => x.id === b.dataset.del);
+    if (b.dataset.sure) { store.set('channels', chans.filter(x => x.id !== c.id)); pageChannels(); }
+    else { b.dataset.sure = 1; b.textContent = '確定移除？'; }
+  });
+  main.querySelectorAll('[data-ch]').forEach(el => el.onclick = () => go('channel/' + el.dataset.ch));
+}
+async function findChannel(q) {
+  if (!q) return;
+  const res = $('#cres');
+  res.innerHTML = '<div class="msg">尋找中…</div>';
+  try {
+    let items = [];
+    const id = /(UC[\w-]{22})/.exec(q)?.[1];
+    const handle = /@([\w.\-À-￿]+)/.exec(q)?.[1];
+    if (id) items = (await yt('channels', { part: 'snippet', id })).items || [];
+    else if (handle) items = (await yt('channels', { part: 'snippet', forHandle: '@' + handle })).items || [];
+    if (!items.length) {
+      const s = await yt('search', { part: 'snippet', type: 'channel', q, maxResults: 8 });
+      items = s.items.map(i => ({ id: i.id.channelId, snippet: i.snippet }));
+    }
+    const found = items.map(i => ({ id: typeof i.id === 'string' ? i.id : i.id.channelId, title: i.snippet.title, thumb: i.snippet.thumbnails?.default?.url || '' }));
+    if (!found.length) { res.innerHTML = '<div class="msg">找不到頻道</div>'; return; }
+    const have = new Set(store.get('channels', []).map(c => c.id));
+    res.innerHTML = found.map((c, i) => `<div class="ch"><img src="${esc(c.thumb)}" alt=""><span class="n">${esc(c.title)}</span>
+      ${have.has(c.id) ? '<span class="hint">已訂閱</span>' : `<button class="btn" data-add="${i}">訂閱</button>`}</div>`).join('');
+    res.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+      const chans = store.get('channels', []);
+      chans.push(found[b.dataset.add]);
+      chans.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
+      store.set('channels', chans);
+      pageChannels();
+    });
+  } catch (e) { res.innerHTML = showErr(e); }
+}
+
+// ---------- 頁面：單一頻道 ----------
+async function pageChannel(id) {
+  main.innerHTML = '<div class="msg">載入中…</div>';
+  try {
+    const j = await yt('playlistItems', { part: 'contentDetails', playlistId: 'UULF' + id.slice(2), maxResults: 50 });
+    const cards = (await details(j.items.map(i => i.contentDetails.videoId))).filter(keep).map(toCard);
+    const title = cards[0]?.channel || store.get('channels', []).find(c => c.id === id)?.title || '';
+    main.innerHTML = `<h2>${esc(title)}</h2><div id="list">${videoList(cards)}</div>`;
+    bindVideos(main, cards);
+  } catch (e) { main.innerHTML = showErr(e); }
+}
+
+// ---------- 頁面：觀看 ----------
+let ytApiReady = null;
+function loadYtApi() {
+  if (!ytApiReady) ytApiReady = new Promise(res => {
+    window.onYouTubeIframeAPIReady = res;
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+  });
+  return ytApiReady;
+}
+async function pageWatch(id) {
+  let c = store.get('cur', null);
+  if (!c || c.id !== id) {
+    try { const v = (await details([id]))[0]; c = v ? toCard(v) : null; } catch {}
+  }
+  main.innerHTML = `<div class="player"><div id="yt"></div></div>
+    ${c ? `<h2>${esc(c.title)}</h2>
+    <div class="s hint" style="margin-bottom:10px"><a href="#channel/${esc(c.channelId)}">${esc(c.channel)}</a> · ${c.views != null ? fmtNum(c.views) + ' 次觀看 · ' : ''}${ago(c.date)}</div>
+    ${c.desc ? `<div class="desc clamp" id="desc">${esc(c.desc)}</div>` : ''}` : ''}
+    <div id="perr"></div>`;
+  if ($('#desc')) $('#desc').onclick = e => e.currentTarget.classList.toggle('clamp');
+  // 使用官方嵌入播放器（youtube-nocookie）。嵌入播放器本身沒有留言區。
+  // rel=0：播完後只推薦同頻道影片；不提供任何跳到 YouTube 的連結。
+  await loadYtApi();
+  if (!location.hash.startsWith('#watch/' + id)) return;
+  new YT.Player('yt', {
+    host: 'https://www.youtube-nocookie.com', videoId: id,
+    playerVars: { rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, autoplay: 1, hl: 'zh-TW' },
+    events: { onError: e => { $('#perr').innerHTML = `<div class="msg err">這部影片無法在嵌入播放器播放（錯誤 ${e.data}）。</div>`; } },
+  });
+}
+
+// ---------- 頁面：設定 ----------
+function pageSettings() {
+  const s = settings();
+  main.innerHTML = `
+    <label>YouTube Data API 金鑰</label>
+    <div class="row"><input type="password" id="key" value="${esc(s.key)}" placeholder="AIza…" autocomplete="off"></div>
+    <div class="hint">金鑰只存在這支手機的瀏覽器裡，不會傳到其他地方。</div>
+    <label>隱藏短於幾秒的影片（Shorts 最長 180 秒）</label>
+    <div class="row"><input type="number" id="minSec" value="${s.minSec}" min="60" step="10" inputmode="numeric"></div>
+    <label>訂閱動態每個頻道抓幾部</label>
+    <div class="row"><input type="number" id="per" value="${s.perChannel}" min="3" max="50" inputmode="numeric"></div>
+    <div class="row"><button class="btn" id="save">儲存</button><span id="saved" class="hint" style="align-self:center"></span></div>
+    <label>備份頻道清單</label>
+    <div class="row"><button class="btn ghost" id="exp">複製清單</button><button class="btn ghost" id="imp">貼上匯入</button></div>
+    <textarea id="io" style="display:none;width:100%;height:120px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px"></textarea>
+    <p class="hint" style="margin-top:24px">這個 app 沒有實作留言、Shorts、推薦首頁或熱門頁，所以那些東西不會出現。</p>`;
+  $('#save').onclick = () => {
+    store.set('settings', { key: $('#key').value.trim(), minSec: Math.max(60, +$('#minSec').value || 180), perChannel: Math.min(50, Math.max(3, +$('#per').value || 10)) });
+    store.set('feedCache', null);
+    $('#saved').textContent = '已儲存';
+  };
+  const io = $('#io');
+  $('#exp').onclick = async () => {
+    io.style.display = 'block'; io.value = JSON.stringify(store.get('channels', []));
+    try { await navigator.clipboard.writeText(io.value); $('#exp').textContent = '已複製'; } catch { io.select(); }
+  };
+  $('#imp').onclick = () => {
+    if (io.style.display !== 'block') { io.style.display = 'block'; io.value = ''; io.placeholder = '把備份內容貼在這裡，再按一次「貼上匯入」'; return; }
+    try {
+      const arr = JSON.parse(io.value);
+      if (!Array.isArray(arr) || !arr.every(c => c.id && c.title)) throw 0;
+      const map = new Map(store.get('channels', []).map(c => [c.id, c]));
+      arr.forEach(c => map.set(c.id, c));
+      store.set('channels', [...map.values()]);
+      $('#imp').textContent = `已匯入 ${arr.length} 個`;
+    } catch { $('#imp').textContent = '格式錯誤'; }
+  };
+}
+
+// ---------- 路由 ----------
+function go(h) { location.hash = h; }
+function route() {
+  const h = location.hash.slice(1) || (settings().key ? 'feed' : 'settings');
+  const [page, arg] = h.split('/');
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === page));
+  window.scrollTo(0, 0);
+  ({ feed: () => pageFeed(), search: pageSearch, channels: pageChannels, settings: pageSettings,
+     channel: () => pageChannel(arg), watch: () => pageWatch(arg) }[page] || (() => pageFeed()))();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
+addEventListener('hashchange', route);
+route();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
